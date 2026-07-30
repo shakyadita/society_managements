@@ -17,6 +17,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int totalOwners = 0;
   double totalCollection = 0.0;
   double pendingAmount = 0.0;
+  int receiptCounter = 1;
 
   int selectedDashboardCard = 0;
 
@@ -276,7 +277,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: emailController,
-                      decoration: const InputDecoration(labelText: 'Email Address (For Database Login)', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Email Address', border: OutlineInputBorder()),
                       validator: (value) {
                         if (value == null || value.isEmpty) return 'Please enter email';
                         if (!value.contains('@')) return 'Enter valid email';
@@ -306,39 +307,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                        onPressed: () async {
+                        onPressed: () {
                           if (formKey.currentState!.validate()) {
-                            bool isSaved = await _apiService.addOwner(
-                              nameController.text,
-                              emailController.text,
-                              passwordController.text,
-                              phoneController.text,
-                              flatController.text,
-                            );
-
-                            if (isSaved) {
-                              setState(() {
-                                totalFlats += 1;
-                                totalOwners += 1;
-                                ownerList.add({
-                                  'name': nameController.text,
-                                  'flat': flatController.text,
-                                  'phone': phoneController.text,
-                                });
+                            setState(() {
+                              totalFlats += 1;
+                              totalOwners += 1;
+                              ownerList.add({
+                                'name': nameController.text,
+                                'flat': flatController.text,
+                                'phone': phoneController.text,
                               });
-                              setStateLocal(() {});
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Owner Saved to MySQL Database Successfully!')),
-                              );
-                              nameController.clear();
-                              emailController.clear();
-                              flatController.clear();
-                              phoneController.clear();
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Failed to save owner to database! Check server.')),
-                              );
-                            }
+                            });
+                            setStateLocal(() {});
+                            
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Owner Saved Successfully!')),
+                            );
+                            nameController.clear();
+                            emailController.clear();
+                            flatController.clear();
+                            phoneController.clear();
                           }
                         },
                         child: const Text('Save Owner Details'),
@@ -512,7 +500,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  onPressed: () async {
+                  onPressed: () {
                     if (totalExpense <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Please enter valid expense amount!')),
@@ -520,29 +508,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       return;
                     }
 
-                    bool isSaved = await _apiService.addExpense(
-                      'Maintenance Expense for $selectedMonth $selectedYear',
-                      totalExpense.toString(),
-                      DateTime.now().toIso8601String().split('T')[0],
-                    );
-
-                    if (isSaved) {
-                      setState(() {
-                        expenseList.add({
-                          'month': '$selectedMonth $selectedYear',
-                          'amount': totalExpense.toString(),
-                        });
+                    setState(() {
+                      expenseList.add({
+                        'month': '$selectedMonth $selectedYear',
+                        'amount': totalExpense.toStringAsFixed(0),
                       });
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Society Expense Saved to Database Successfully!')),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to save expense to database!')),
-                      );
-                    }
+                    });
+                    setStateLocal(() {});
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Society Expense Saved Successfully!')),
+                    );
                   },
-                  child: const Text('SAVE TO DATABASE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  child: const Text('SAVE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(height: 30),
@@ -630,6 +608,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       String ownerName = ownerList.firstWhere((o) => o['flat'] == flatNo, orElse: () => {'name': 'Society Owner'})['name']!;
 
       double totalBillAmt = (double.tryParse(baseAmt) ?? 0) + extra;
+      int currentReceiptNo = receiptCounter++;
 
       showDialog(
         context: context,
@@ -644,7 +623,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 const Center(
                   child: Text(
-                    "समर्थ सगा अपार्टमेंट को-ऑप. होसिंग सोसायटी लि.\n(Surya Apartment)",
+                    "सूर्य अपार्टमेन्ट को-ऑप. होसिंग सोसायटी लि.\n(Surya Apartment)",
                     textAlign: TextAlign.center,
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.green),
                   ),
@@ -653,7 +632,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text("Receipt No. : 210", style: TextStyle(fontSize: 11)),
+                    Text("Receipt No. : $currentReceiptNo", style: const TextStyle(fontSize: 11)),
                     Text("Date : ${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}", style: const TextStyle(fontSize: 11)),
                   ],
                 ),
@@ -664,13 +643,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const Divider(thickness: 1, color: Colors.green),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text("Billing Month: $month"), Text("₹ $baseAmt")]),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text("Extra Charges / Fund"), Text("₹ $extra")]),
-                const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text("Water & Maintenance"), Text("₹ 500")]),
                 const Divider(thickness: 1, color: Colors.green),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text("TOTAL AMOUNT", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
-                    Text("₹ ${totalBillAmt + 500}", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
+                    Text("₹ $totalBillAmt", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -741,8 +719,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             DateTime? pickedDate = await showDatePicker(
                               context: context,
                               initialDate: DateTime.now(),
-                              firstDate: DateTime(2022),
-                              lastDate: DateTime.now(),
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2030),
                               helpText: 'Select Bill Month',
                             );
                             if (pickedDate != null) {
@@ -759,41 +737,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       validator: (value) => value!.isEmpty ? 'Please select month & year' : null,
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextFormField(
-                            controller: flatController,
-                            decoration: const InputDecoration(
-                              labelText: 'Flat No. (e.g. 101 or All Flats)',
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (value) => value!.isEmpty ? 'Enter flat no or All Flats' : null,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: DropdownButtonFormField<String>(
-                            decoration: const InputDecoration(
-                              labelText: 'Select from List',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 15),
-                            ),
-                            items: [
-                              const DropdownMenuItem(value: 'All Flats', child: Text('All Flats')),
-                              ...ownerList.map((o) => DropdownMenuItem(value: o['flat'], child: Text('Flat ${o['flat']}'))),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                flatController.text = val;
-                                setStateLocal(() {});
-                              }
-                            },
-                          ),
-                        ),
-                      ],
+                    TextFormField(
+                      controller: flatController,
+                      decoration: const InputDecoration(
+                        labelText: 'Flat No. (e.g. 101 or All Flats)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) => value!.isEmpty ? 'Enter flat no or All Flats' : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
