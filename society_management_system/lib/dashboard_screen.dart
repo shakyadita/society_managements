@@ -250,7 +250,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildOwnersSection() {
     final nameController = TextEditingController();
     final emailController = TextEditingController();
-    final passwordController = TextEditingController(text: '123456');
     final flatController = TextEditingController();
     final phoneController = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -591,7 +590,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildGenerateBillsSection() {
-    final monthController = TextEditingController();
+    final monthController = TextEditingController(text: "${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][DateTime.now().month - 1]} ${DateTime.now().year}");
     final flatController = TextEditingController(text: 'All Flats');
     final amountController = TextEditingController();
     final extraChargesController = TextEditingController(text: '0');
@@ -648,7 +647,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text("TOTAL AMOUNT", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
-                    Text("₹ $totalBillAmt", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
+                    Text("₹ $totalBillAmt", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -695,6 +694,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
+        // सध्या निवडलेल्या महिन्याशी जुळणारे बिल्स फिल्टर करणे
+        List<Map<String, dynamic>> filteredBills = generatedBillsList.where((bill) {
+          return bill['month'] == monthController.text;
+        }).toList();
+
         return Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
@@ -734,6 +738,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           },
                         ),
                       ),
+                      onChanged: (val) => setStateLocal(() {}),
                       validator: (value) => value!.isEmpty ? 'Please select month & year' : null,
                     ),
                     const SizedBox(height: 12),
@@ -791,7 +796,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             
                             showBillPreview(newBill);
 
-                            monthController.clear();
                             flatController.text = 'All Flats';
                             amountController.clear();
                             extraChargesController.text = '0';
@@ -809,8 +813,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: 10),
               const Text('Generated Bills History & Status', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
               const SizedBox(height: 12),
-              generatedBillsList.isEmpty
-                  ? const Text('No bills generated yet.', style: TextStyle(color: Colors.grey))
+              filteredBills.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          'No maintenance record match this filter',
+                          style: TextStyle(color: Colors.grey, fontSize: 15, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    )
                   : SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: DataTable(
@@ -824,8 +836,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           DataColumn(label: Text('View Bill', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
                         ],
-                        rows: List.generate(generatedBillsList.length, (index) {
-                          final bill = generatedBillsList[index];
+                        rows: List.generate(filteredBills.length, (index) {
+                          final bill = filteredBills[index];
                           bool isPaid = bill['status'] == 'Paid';
                           double base = double.tryParse(bill['amount']) ?? 0;
                           double extra = double.tryParse(bill['extraCharges']) ?? 0;
@@ -888,7 +900,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         if (!isPaid) {
                                           pendingAmount -= (base + extra);
                                         }
-                                        generatedBillsList.removeAt(index);
+                                        generatedBillsList.remove(bill);
                                       });
                                       setStateLocal(() {});
                                     },
