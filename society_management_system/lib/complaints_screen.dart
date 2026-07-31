@@ -9,6 +9,7 @@ class ComplaintsScreen extends StatefulWidget {
 }
 
 class _ComplaintsScreenState extends State<ComplaintsScreen> {
+  final ApiService _apiService = ApiService();
   List complaints = [];
   bool _isLoading = true;
 
@@ -19,7 +20,7 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
   }
 
   void _loadComplaints() async {
-    final data = await ApiService.getComplaints();
+    final data = await _apiService.getComplaints();
     setState(() {
       complaints = data;
       _isLoading = false;
@@ -50,11 +51,12 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              bool success = await ApiService.addComplaint({
+              bool success = await _apiService.addComplaint({
                 'title': titleController.text,
                 'description': descController.text,
                 'flat_no': flatController.text,
               });
+              if (!mounted) return;
               Navigator.pop(context);
               if (success) _loadComplaints();
             },

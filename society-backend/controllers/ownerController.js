@@ -56,4 +56,18 @@ const createOwner = asyncHandler(async (req, res) => {
   }
 });
 
-module.exports = { getOwners, createOwner };
+// @desc    Delete an owner
+// @route   DELETE /api/owners/:id
+const deleteOwner = asyncHandler(async (req, res) => {
+  const owner = await Owner.findByPk(req.params.id);
+
+  if (!owner) {
+    res.status(404);
+    throw new Error('Owner not found');
+  }
+
+  await owner.destroy();
+  res.status(200).json({ success: true, message: 'Owner removed' });
+});
+
+module.exports = { getOwners, createOwner, deleteOwner };

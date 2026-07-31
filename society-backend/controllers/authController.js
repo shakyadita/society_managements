@@ -46,17 +46,7 @@ const login = asyncHandler(async (req, res) => {
   });
 
   if (owner) {
-    // Check password securely (supports direct match or model's matchPassword method)
-    let isPasswordMatched = false;
-    try {
-      if (owner.password === password) {
-        isPasswordMatched = true;
-      } else if (typeof owner.matchPassword === 'function') {
-        isPasswordMatched = await owner.matchPassword(password);
-      }
-    } catch (err) {
-      isPasswordMatched = (owner.password === password);
-    }
+    const isPasswordMatched = await owner.matchPassword(password);
 
     if (isPasswordMatched) {
       const token = generateToken(owner.id, 'owner');

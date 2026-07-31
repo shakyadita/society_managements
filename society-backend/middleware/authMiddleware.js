@@ -22,9 +22,9 @@ const protect = asyncHandler(async (req, res, next) => {
     req.user = { id: decoded.id, role: decoded.role };
 
     if (decoded.role === 'admin') {
-      req.profile = await Admin.findById(decoded.id).select('-password');
+      req.profile = await Admin.findByPk(decoded.id, { attributes: { exclude: ['password'] } });
     } else if (decoded.role === 'owner') {
-      req.profile = await Owner.findById(decoded.id).select('-password');
+      req.profile = await Owner.findByPk(decoded.id, { attributes: { exclude: ['password'] } });
     }
 
     if (!req.profile) {

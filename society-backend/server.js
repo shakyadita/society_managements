@@ -67,7 +67,7 @@ const PORT = process.env.PORT || 5001;
 // Database Connection & Server Start
 sequelize.authenticate()
   .then(() => {
-    console.log('MySQL Database Connected Successfully.');
+    console.log('PostgreSQL Database Connected Successfully.');
     return sequelize.sync({ alter: true }); 
   })
   .then(() => {

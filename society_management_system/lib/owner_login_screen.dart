@@ -1,6 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'api_service.dart';
 import 'owner_dashboard_screen.dart';
 import 'login_screen.dart';
 
@@ -17,6 +16,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isLoading = false;
+  final ApiService _apiService = ApiService();
 
   Future<void> _loginOwner() async {
     if (!_formKey.currentState!.validate()) return;
@@ -25,47 +25,44 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       _isLoading = true;
     });
 
-    try {
-      // तुमच्या बॅकएंडच्या लॉगिन राऊतला (API) डेटा पाठवत आहोत
-      final response = await http.post(
-        Uri.parse('http://localhost:5001/api/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'email': _flatController.text.trim(), // बॅकएंड 'email' मागत असल्यामुळे येथे 'email' दिले आहे
-          'password': _passwordController.text.trim(),
-        }),
-      );
+    final result = await _apiService.login(
+      _flatController.text.trim(),
+      _passwordController.text.trim(),
+    );
 
-      setState(() {
-        _isLoading = false;
-      });
+    setState(() {
+      _isLoading = false;
+    });
 
-      if (response.statusCode == 200) {
-        final responseData = json.decode(response.body);
-        final String token = responseData['token'] ?? ''; 
+    if (!mounted) return;
 
-        // यशस्वी लॉगिन झाल्यावर डॅशबोर्डवर टोकन आणि फ्लॅट नंबरसह नेव्हिगेट करा
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => OwnerDashboardScreen(
-              flatNo: _flatController.text.trim(),
-              token: token,
+    if (result['success'] == true) {
+      final user = result['user'] as Map<String, dynamic>?;
+      if (user?['role'] != 'owner') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This is an admin account. Please use the admin login.',
             ),
           ),
         );
-      } else {
-        final errorData = json.decode(response.body);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorData['message'] ?? 'Login failed! Please check credentials.')),
-        );
+        return;
       }
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => OwnerDashboardScreen(
+            flatNo: user?['flatNumber'] ?? _flatController.text.trim(),
+          ),
+        ),
+      );
+    } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Server Error: $e')),
+        SnackBar(
+          content: Text(
+            result['message'] ?? 'Login failed! Please check credentials.',
+          ),
+        ),
       );
     }
   }
@@ -74,7 +71,10 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Owner Portal Login', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Owner Portal Login',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
         backgroundColor: const Color(0xFF0D47A1),
         elevation: 1,
         iconTheme: const IconThemeData(color: Colors.white),
@@ -82,90 +82,122 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Container(
-            width: 400,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Owner Login', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1))),
-                  const SizedBox(height: 8),
-                  const Text('Enter your email and password', style: TextStyle(color: Colors.grey, fontSize: 13)),
-                  const Divider(height: 30),
-                  
-                  // Email / Flat Number Field
-                  TextFormField(
-                    controller: _flatController,
-                    decoration: const InputDecoration(
-                      labelText: 'Email or Flat No (e.g. owner@gmail.com)',
-                      border: OutlineInputBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Owner Login',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0D47A1),
+                      ),
                     ),
-                    validator: (value) => value == null || value.isEmpty ? 'Please enter email or flat number' : null,
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Enter your email and password',
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
+                    const Divider(height: 30),
 
-                  // Password Field
-                  TextFormField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
+                    // Email / Flat Number Field
+                    TextFormField(
+                      controller: _flatController,
+                      decoration: const InputDecoration(
+                        labelText: 'Email or Flat No (e.g. owner@gmail.com)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Please enter email or flat number'
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Password Field
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _obscurePassword = !_obscurePassword;
+                            });
+                          },
+                        ),
+                      ),
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Please enter password'
+                          : null,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Login Button
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D47A1),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: _isLoading ? null : _loginOwner,
+                        child: _isLoading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text(
+                                'Login',
+                                style: TextStyle(fontSize: 16),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Back to Admin Login
+                    Center(
+                      child: TextButton(
                         onPressed: () {
-                          setState(() {
-                            _obscurePassword = !_obscurePassword;
-                          });
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const LoginScreen(),
+                            ),
+                          );
                         },
+                        child: const Text(
+                          'Back to Admin Login',
+                          style: TextStyle(color: Color(0xFF0D47A1)),
+                        ),
                       ),
                     ),
-                    validator: (value) => value == null || value.isEmpty ? 'Please enter password' : null,
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Login Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D47A1),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: _isLoading ? null : _loginOwner,
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text('Login', style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  
-                  // Back to Admin Login
-                  Center(
-                    child: TextButton(
-                      onPressed: () {
-                        Navigator.pushReplacement(
-                          context,
-                          MaterialPageRoute(builder: (context) => const LoginScreen()),
-                        );
-                      },
-                      child: const Text('Back to Admin Login', style: TextStyle(color: Color(0xFF0D47A1))),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

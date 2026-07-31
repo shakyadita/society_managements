@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'login_screen.dart';
 import 'api_service.dart';
+import 'auth_storage.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -22,10 +23,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int selectedDashboardCard = 0;
 
   final List<Map<String, String>> ownerList = [];
-  final List<Map<String, String>> expenseList = [];
+  List<dynamic> expenses = [];
   final List<Map<String, dynamic>> generatedBillsList = [];
   final List<String> collectionList = [];
   final List<String> pendingList = [];
+  List<dynamic> notices = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchOwners();
+    _fetchExpenses();
+    _fetchBills();
+    _fetchNotices();
+  }
+
+  Future<void> _fetchNotices() async {
+    final result = await _apiService.getNotices();
+    if (!mounted) return;
+    setState(() => notices = result);
+  }
+
+  Future<void> _fetchExpenses() async {
+    final result = await _apiService.getExpenses();
+    if (!mounted) return;
+    setState(() => expenses = result);
+  }
+
+  Future<void> _fetchBills() async {
+    final result = await _apiService.getBills();
+    if (!mounted) return;
+    setState(() {
+      generatedBillsList
+        ..clear()
+        ..addAll(result.map((b) {
+          final owner = b['Owner'] as Map<String, dynamic>?;
+          final dueDate = b['dueDate'] != null ? DateTime.tryParse(b['dueDate']) : null;
+          return {
+            'id': b['id'],
+            'flat': owner?['flatNumber'] ?? 'All Flats',
+            'ownerName': owner?['name'] ?? 'Society Owner',
+            'month': b['billMonthYear'],
+            'amount': b['amount'],
+            'extraCharges': '0',
+            'status': b['status'] == 'paid' ? 'Paid' : 'Unpaid',
+            'dueDate': dueDate != null ? '${dueDate.day}/${dueDate.month}/${dueDate.year}' : '10th of Month',
+          };
+        }));
+      pendingAmount = generatedBillsList
+          .where((b) => b['status'] != 'Paid')
+          .fold(0.0, (sum, b) => sum + (double.tryParse('${b['amount']}') ?? 0));
+      totalCollection = generatedBillsList
+          .where((b) => b['status'] == 'Paid')
+          .fold(0.0, (sum, b) => sum + (double.tryParse('${b['amount']}') ?? 0));
+    });
+  }
+
+  Future<void> _fetchOwners() async {
+    final owners = await _apiService.getOwners();
+    if (!mounted) return;
+    setState(() {
+      ownerList
+        ..clear()
+        ..addAll(owners.map((o) => {
+              'id': '${o['id']}',
+              'name': '${o['name']}',
+              'flat': '${o['flatNumber']}',
+              'phone': '${o['phone']}',
+            }));
+      totalFlats = ownerList.length;
+      totalOwners = ownerList.length;
+    });
+  }
 
   Widget _getSelectedContent() {
     switch (_selectedIndex) {
@@ -94,36 +163,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         elevation: 2,
         iconTheme: const IconThemeData(color: Colors.green),
       ),
+      drawer: MediaQuery.of(context).size.width >= 700
+          ? null
+          : Drawer(
+              child: Container(color: const Color(0xFF1B5E20), child: _buildSidebarContent()),
+            ),
       body: Row(
         children: [
-          Container(
-            width: 240,
-            color: const Color(0xFF1B5E20),
-            child: ListView(
-              children: [
-                const SizedBox(height: 20),
-                _buildDrawerItem(0, Icons.dashboard, 'Dashboard'),
-                _buildDrawerItem(1, Icons.people, 'Owners'),
-                _buildDrawerItem(2, Icons.money, 'Monthly Expense'),
-                _buildDrawerItem(3, Icons.receipt_long, 'Generate Bills'),
-                _buildDrawerItem(4, Icons.notifications, 'Notices'),
-                const Divider(color: Colors.white54, height: 40),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    leading: const Icon(Icons.logout, color: Colors.white),
-                    title: const Text('Logout', style: TextStyle(color: Colors.white)),
-                    onTap: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (context) => const LoginScreen()),
-                      );
-                    },
-                  ),
-                ),
-              ],
+          if (MediaQuery.of(context).size.width >= 700)
+            Container(
+              width: 240,
+              color: const Color(0xFF1B5E20),
+              child: _buildSidebarContent(),
             ),
-          ),
           Expanded(
             child: Container(
               color: const Color(0xFFF5F7FA),
@@ -138,19 +190,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Widget _buildSidebarContent() {
+    return ListView(
+      children: [
+        const SizedBox(height: 20),
+        _buildDrawerItem(0, Icons.dashboard, 'Dashboard'),
+        _buildDrawerItem(1, Icons.people, 'Owners'),
+        _buildDrawerItem(2, Icons.money, 'Monthly Expense'),
+        _buildDrawerItem(3, Icons.receipt_long, 'Generate Bills'),
+        _buildDrawerItem(4, Icons.notifications, 'Notices'),
+        const Divider(color: Colors.white54, height: 40),
+        Material(
+          color: Colors.transparent,
+          child: ListTile(
+            leading: const Icon(Icons.logout, color: Colors.white),
+            title: const Text('Logout', style: TextStyle(color: Colors.white)),
+            onTap: () async {
+              await AuthStorage.clear();
+              if (!context.mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildDrawerItem(int index, IconData icon, String title) {
     bool isSelected = _selectedIndex == index;
-    return Material(
-      color: isSelected ? Colors.green.shade800 : Colors.transparent,
-      child: ListTile(
-        leading: Icon(icon, color: Colors.white),
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        selected: isSelected,
-        onTap: () {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
+    return Builder(
+      builder: (context) => Material(
+        color: isSelected ? Colors.green.shade800 : Colors.transparent,
+        child: ListTile(
+          leading: Icon(icon, color: Colors.white),
+          title: Text(title, style: const TextStyle(color: Colors.white)),
+          selected: isSelected,
+          onTap: () {
+            setState(() {
+              _selectedIndex = index;
+            });
+            Navigator.of(context).maybePop();
+          },
+        ),
       ),
     );
   }
@@ -252,7 +336,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final emailController = TextEditingController();
     final flatController = TextEditingController();
     final phoneController = TextEditingController();
+    final passwordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    bool isSaving = false;
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
@@ -301,34 +387,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         return null;
                       },
                     ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Password (for owner login)', border: OutlineInputBorder()),
+                      validator: (value) => value == null || value.length < 4 ? 'Password must be at least 4 characters' : null,
+                    ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                        onPressed: () {
-                          if (formKey.currentState!.validate()) {
-                            setState(() {
-                              totalFlats += 1;
-                              totalOwners += 1;
-                              ownerList.add({
-                                'name': nameController.text,
-                                'flat': flatController.text,
-                                'phone': phoneController.text,
-                              });
-                            });
-                            setStateLocal(() {});
-                            
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Owner Saved Successfully!')),
-                            );
-                            nameController.clear();
-                            emailController.clear();
-                            flatController.clear();
-                            phoneController.clear();
-                          }
-                        },
-                        child: const Text('Save Owner Details'),
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                if (!formKey.currentState!.validate()) return;
+
+                                setStateLocal(() => isSaving = true);
+                                final success = await _apiService.addOwner(
+                                  nameController.text.trim(),
+                                  emailController.text.trim(),
+                                  passwordController.text,
+                                  phoneController.text.trim(),
+                                  flatController.text.trim(),
+                                );
+                                setStateLocal(() => isSaving = false);
+
+                                if (!context.mounted) return;
+
+                                if (success) {
+                                  await _fetchOwners();
+                                  setStateLocal(() {});
+
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Owner Saved Successfully!')),
+                                  );
+                                  nameController.clear();
+                                  emailController.clear();
+                                  flatController.clear();
+                                  phoneController.clear();
+                                  passwordController.clear();
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Failed to save owner. Check the details and try again.')),
+                                  );
+                                }
+                              },
+                        child: isSaving
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                              )
+                            : const Text('Save Owner Details'),
                       ),
                     ),
                   ],
@@ -365,13 +478,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 children: [
                                   IconButton(
                                     icon: const Icon(Icons.delete, color: Colors.red, size: 20),
-                                    onPressed: () {
-                                      setState(() {
-                                        ownerList.removeAt(index);
-                                        totalFlats -= 1;
-                                        totalOwners -= 1;
-                                      });
-                                      setStateLocal(() {});
+                                    onPressed: () async {
+                                      final id = int.tryParse(owner['id'] ?? '');
+                                      if (id == null) return;
+                                      final success = await _apiService.deleteOwner(id);
+                                      if (!context.mounted) return;
+                                      if (success) {
+                                        await _fetchOwners();
+                                        setStateLocal(() {});
+                                      } else {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Failed to delete owner.')),
+                                        );
+                                      }
                                     },
                                   ),
                                 ],
@@ -410,6 +529,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       double other = double.tryParse(otherController.text) ?? 0;
       return lift + water + electricity + cleaning + security + garden + other;
     }
+
+    bool isSaving = false;
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
@@ -499,27 +620,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  onPressed: () {
-                    if (totalExpense <= 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter valid expense amount!')),
-                      );
-                      return;
-                    }
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (totalExpense <= 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Please enter valid expense amount!')),
+                            );
+                            return;
+                          }
 
-                    setState(() {
-                      expenseList.add({
-                        'month': '$selectedMonth $selectedYear',
-                        'amount': totalExpense.toStringAsFixed(0),
-                      });
-                    });
-                    setStateLocal(() {});
+                          final parts = <String>[
+                            if ((double.tryParse(liftController.text) ?? 0) > 0) 'Lift: ${liftController.text}',
+                            if ((double.tryParse(waterController.text) ?? 0) > 0) 'Water: ${waterController.text}',
+                            if ((double.tryParse(electricityController.text) ?? 0) > 0) 'Electricity: ${electricityController.text}',
+                            if ((double.tryParse(cleaningController.text) ?? 0) > 0) 'Cleaning: ${cleaningController.text}',
+                            if ((double.tryParse(securityController.text) ?? 0) > 0) 'Security: ${securityController.text}',
+                            if ((double.tryParse(gardenController.text) ?? 0) > 0) 'Garden: ${gardenController.text}',
+                            if ((double.tryParse(otherController.text) ?? 0) > 0) 'Other: ${otherController.text}',
+                          ];
+                          final description = '$selectedMonth $selectedYear - ${parts.join(', ')}';
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Society Expense Saved Successfully!')),
-                    );
-                  },
-                  child: const Text('SAVE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          setStateLocal(() => isSaving = true);
+                          final success = await _apiService.addExpense(description, totalExpense.toStringAsFixed(2), '');
+                          setStateLocal(() => isSaving = false);
+
+                          if (!context.mounted) return;
+
+                          if (success) {
+                            await _fetchExpenses();
+                            setStateLocal(() {});
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Society Expense Saved Successfully!')),
+                            );
+                            liftController.clear();
+                            waterController.clear();
+                            electricityController.clear();
+                            cleaningController.clear();
+                            securityController.clear();
+                            gardenController.clear();
+                            otherController.clear();
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Failed to save expense. Please try again.')),
+                            );
+                          }
+                        },
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Text('SAVE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(height: 30),
@@ -527,7 +681,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: 10),
               const Text('Recorded Expenses List', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
               const SizedBox(height: 12),
-              expenseList.isEmpty
+              expenses.isEmpty
                   ? const Text('No expenses recorded yet.', style: TextStyle(color: Colors.grey))
                   : SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -535,15 +689,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         headingRowColor: WidgetStateProperty.all(Colors.green.shade50),
                         columns: const [
                           DataColumn(label: Text('Sr. No.', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('Month & Year', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('Total Amount (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Description', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Amount (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
                         ],
-                        rows: List.generate(expenseList.length, (index) {
-                          final expense = expenseList[index];
+                        rows: List.generate(expenses.length, (index) {
+                          final expense = expenses[index];
                           return DataRow(cells: [
                             DataCell(Text((index + 1).toString())),
-                            DataCell(Text(expense['month'] ?? '')),
+                            DataCell(Text('${expense['description'] ?? ''}')),
                             DataCell(Text('₹ ${expense['amount']}')),
+                            DataCell(
+                              IconButton(
+                                icon: const Icon(Icons.delete, color: Colors.red, size: 20),
+                                onPressed: () async {
+                                  final id = int.tryParse('${expense['id']}');
+                                  if (id == null) return;
+                                  final success = await _apiService.deleteExpense(id);
+                                  if (!context.mounted) return;
+                                  if (success) {
+                                    await _fetchExpenses();
+                                    setStateLocal(() {});
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Failed to delete expense.')),
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
                           ]);
                         }),
                       ),
@@ -604,7 +778,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       bool isPaid = bill['status'] == 'Paid';
       String dueDate = bill['dueDate'] ?? '10th of Month';
       String flatNo = bill['flat'] ?? "101";
-      String ownerName = ownerList.firstWhere((o) => o['flat'] == flatNo, orElse: () => {'name': 'Society Owner'})['name']!;
+      String ownerName = bill['ownerName'] ?? 'Society Owner';
 
       double totalBillAmt = (double.tryParse(baseAmt) ?? 0) + extra;
       int currentReceiptNo = receiptCounter++;
@@ -640,8 +814,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Text("Flat No. : $flatNo", style: const TextStyle(fontSize: 12)),
                 Text("Due Date : $dueDate", style: const TextStyle(fontSize: 11, color: Colors.red)),
                 const Divider(thickness: 1, color: Colors.green),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text("Billing Month: $month"), Text("₹ $baseAmt")]),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text("Extra Charges / Fund"), Text("₹ $extra")]),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(child: Text("Billing Month: $month")), Text("₹ $baseAmt")]),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(child: Text("Extra Charges / Fund")), Text("₹ $extra")]),
                 const Divider(thickness: 1, color: Colors.green),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -691,6 +865,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       );
     }
+
+    bool isGenerating = false;
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
@@ -773,36 +949,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                        onPressed: () {
-                          if (billFormKey.currentState!.validate()) {
-                            double baseAmt = double.parse(amountController.text);
-                            double extraAmt = double.tryParse(extraChargesController.text) ?? 0;
-                            double totalFinal = baseAmt + extraAmt;
+                        onPressed: isGenerating
+                            ? null
+                            : () async {
+                                if (!billFormKey.currentState!.validate()) return;
 
-                            var newBill = {
-                              'month': monthController.text,
-                              'amount': baseAmt.toString(),
-                              'extraCharges': extraAmt.toString(),
-                              'dueDate': dueDateController.text.isEmpty ? '10th' : dueDateController.text,
-                              'status': 'Unpaid',
-                              'flat': flatController.text,
-                            };
+                                double baseAmt = double.parse(amountController.text);
+                                double extraAmt = double.tryParse(extraChargesController.text) ?? 0;
+                                double totalFinal = baseAmt + extraAmt;
+                                final parsedDueDate = DateTime.tryParse(dueDateController.text);
 
-                            setState(() {
-                              pendingAmount += totalFinal;
-                              generatedBillsList.add(newBill);
-                            });
-                            setStateLocal(() {});
-                            
-                            showBillPreview(newBill);
+                                setStateLocal(() => isGenerating = true);
+                                final success = await _apiService.generateBill({
+                                  'billMonthYear': monthController.text,
+                                  'amount': totalFinal,
+                                  if (parsedDueDate != null) 'dueDate': parsedDueDate.toIso8601String(),
+                                });
+                                setStateLocal(() => isGenerating = false);
 
-                            flatController.text = 'All Flats';
-                            amountController.clear();
-                            extraChargesController.text = '0';
-                            dueDateController.clear();
-                          }
-                        },
-                        child: const Text('Broadcast Bills'),
+                                if (!context.mounted) return;
+
+                                if (success) {
+                                  await _fetchBills();
+                                  setStateLocal(() {});
+                                  if (!context.mounted) return;
+
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Maintenance bills generated for all active owners!')),
+                                  );
+
+                                  flatController.text = 'All Flats';
+                                  amountController.clear();
+                                  extraChargesController.text = '0';
+                                  dueDateController.clear();
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Failed to generate bills. Please try again.')),
+                                  );
+                                }
+                              },
+                        child: isGenerating
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                              )
+                            : const Text('Broadcast Bills'),
                       ),
                     ),
                   ],
@@ -839,8 +1031,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         rows: List.generate(filteredBills.length, (index) {
                           final bill = filteredBills[index];
                           bool isPaid = bill['status'] == 'Paid';
-                          double base = double.tryParse(bill['amount']) ?? 0;
-                          double extra = double.tryParse(bill['extraCharges']) ?? 0;
+                          double base = double.tryParse('${bill['amount']}') ?? 0;
+                          double extra = double.tryParse('${bill['extraCharges']}') ?? 0;
 
                           return DataRow(cells: [
                             DataCell(Text((index + 1).toString())),
@@ -849,20 +1041,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             DataCell(Text('₹ ${base + extra}')),
                             DataCell(
                               InkWell(
-                                onTap: () {
-                                  setState(() {
-                                    bill['status'] = isPaid ? 'Unpaid' : 'Paid';
-                                    if (bill['status'] == 'Paid') {
-                                      pendingAmount -= (base + extra);
-                                      totalCollection += (base + extra);
-                                      collectionList.add("Flat ${bill['flat']} paid ₹ ${base + extra} for ${bill['month']}");
-                                    } else {
-                                      pendingAmount += (base + extra);
-                                      totalCollection -= (base + extra);
-                                    }
-                                  });
-                                  setStateLocal(() {});
-                                },
+                                onTap: isPaid
+                                    ? null
+                                    : () async {
+                                        final id = bill['id'] as int?;
+                                        if (id == null) return;
+                                        final success = await _apiService.markBillPaid(id);
+                                        if (!context.mounted) return;
+                                        if (success) {
+                                          await _fetchBills();
+                                          setStateLocal(() {});
+                                          collectionList.add("Flat ${bill['flat']} paid ₹ ${base + extra} for ${bill['month']}");
+                                        } else {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Failed to mark bill as paid.')),
+                                          );
+                                        }
+                                      },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
@@ -886,26 +1081,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                             DataCell(
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.share, color: Colors.green, size: 18),
-                                    onPressed: () => showBillPreview(bill),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete, color: Colors.red, size: 18),
-                                    onPressed: () {
-                                      setState(() {
-                                        if (!isPaid) {
-                                          pendingAmount -= (base + extra);
-                                        }
-                                        generatedBillsList.remove(bill);
-                                      });
-                                      setStateLocal(() {});
-                                    },
-                                  ),
-                                ],
+                              IconButton(
+                                icon: const Icon(Icons.share, color: Colors.green, size: 18),
+                                onPressed: () => showBillPreview(bill),
                               ),
                             ),
                           ]);
@@ -920,33 +1098,109 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildNoticesSection() {
+    final titleController = TextEditingController();
     final noticeController = TextEditingController();
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Publish Society Notice', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
-          const Divider(height: 24),
-          TextField(controller: noticeController, maxLines: 3, decoration: const InputDecoration(labelText: 'Notice Message', border: OutlineInputBorder())),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notice Published!')));
-              noticeController.clear();
-            },
-            child: const Text('Post Notice'),
+    bool isPosting = false;
+
+    return StatefulBuilder(
+      builder: (context, setStateLocal) {
+        return Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Publish Society Notice', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
+              const Divider(height: 24),
+              TextField(controller: titleController, decoration: const InputDecoration(labelText: 'Title (optional)', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: noticeController, maxLines: 3, decoration: const InputDecoration(labelText: 'Notice Message', border: OutlineInputBorder())),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
+                onPressed: isPosting
+                    ? null
+                    : () async {
+                        if (noticeController.text.trim().isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Please enter a notice message.')),
+                          );
+                          return;
+                        }
+
+                        setStateLocal(() => isPosting = true);
+                        final success = await _apiService.addNotice(titleController.text.trim(), noticeController.text.trim());
+                        setStateLocal(() => isPosting = false);
+
+                        if (!context.mounted) return;
+
+                        if (success) {
+                          await _fetchNotices();
+                          setStateLocal(() {});
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notice Published!')));
+                          titleController.clear();
+                          noticeController.clear();
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Failed to publish notice. Please try again.')),
+                          );
+                        }
+                      },
+                child: isPosting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text('Post Notice'),
+              ),
+              const SizedBox(height: 30),
+              const Divider(thickness: 2),
+              const SizedBox(height: 10),
+              const Text('Published Notices', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
+              const SizedBox(height: 12),
+              notices.isEmpty
+                  ? const Text('No notices published yet.', style: TextStyle(color: Colors.grey))
+                  : Column(
+                      children: notices.map((notice) {
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            leading: const Icon(Icons.campaign, color: Colors.green),
+                            title: Text(notice['title'] ?? 'Society Notice', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('${notice['message'] ?? ''}'),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete, color: Colors.red, size: 20),
+                              onPressed: () async {
+                                final id = int.tryParse('${notice['id']}');
+                                if (id == null) return;
+                                final success = await _apiService.deleteNotice(id);
+                                if (!context.mounted) return;
+                                if (success) {
+                                  await _fetchNotices();
+                                  setStateLocal(() {});
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Failed to delete notice.')),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _buildTopCard(String title, String value, IconData icon, Color color) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -955,17 +1209,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Row(
         children: [
           CircleAvatar(
+            radius: 18,
             backgroundColor: color.withOpacity(0.1),
-            child: Icon(icon, color: color),
+            child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-              const SizedBox(height: 4),
-              Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-            ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(color: Colors.grey, fontSize: 11),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

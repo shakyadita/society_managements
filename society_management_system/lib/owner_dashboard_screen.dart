@@ -1,16 +1,14 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'api_service.dart';
+import 'auth_storage.dart';
 import 'owner_login_screen.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
   final String flatNo;
-  final String token; // 🔑 Security token received from login
 
   const OwnerDashboardScreen({
-    super.key, 
+    super.key,
     this.flatNo = "---",
-    this.token = "",
   });
 
   @override
@@ -20,7 +18,11 @@ class OwnerDashboardScreen extends StatefulWidget {
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   int _selectedIndex = 0;
   bool isLoading = true;
-  Map<String, dynamic> dashboardData = {};
+  final ApiService _apiService = ApiService();
+
+  String ownerName = '';
+  List<dynamic> bills = [];
+  List<dynamic> payments = [];
 
   @override
   void initState() {
@@ -28,47 +30,42 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     fetchOwnerDashboardData();
   }
 
-  // Fetching real data from backend using the authentication token
+  // Fetching real bills/payments/profile data from the backend using the stored auth token
   Future<void> fetchOwnerDashboardData() async {
-    try {
-      final response = await http.get(
-        Uri.parse('http://localhost:5001/api/owner/profile'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ${widget.token}', // 🔒 Required for backend protect middleware
-        },
-      );
+    final results = await Future.wait([
+      _apiService.getMe(),
+      _apiService.getMyBills(),
+      _apiService.getMyPayments(),
+    ]);
 
-      if (response.statusCode == 200) {
-        setState(() {
-          dashboardData = json.decode(response.body);
-          isLoading = false;
-        });
-      } else {
-        setState(() {
-          isLoading = false;
-        });
-        print("Failed to load: ${response.body}");
-      }
-    } catch (e) {
-      setState(() {
-        isLoading = false;
-      });
-      print("Error fetching owner data: $e");
-    }
+    if (!mounted) return;
+    setState(() {
+      ownerName = (results[0] as Map<String, dynamic>?)?['name'] ?? 'Owner (${widget.flatNo})';
+      bills = results[1] as List<dynamic>;
+      payments = results[2] as List<dynamic>;
+      isLoading = false;
+    });
+  }
+
+  double _parseAmount(dynamic value) => double.tryParse('$value') ?? 0.0;
+
+  double get _totalDue => bills
+      .where((b) => b['status'] != 'paid')
+      .fold(0.0, (sum, b) => sum + _parseAmount(b['amount']) + _parseAmount(b['penalty']));
+
+  Map<String, dynamic>? get _latestBill => bills.isNotEmpty ? bills.first as Map<String, dynamic> : null;
+
+  String get _lastPaymentDate {
+    if (payments.isEmpty) return 'No Payment Yet';
+    final date = payments.first['paymentDate'] as String?;
+    if (date == null) return 'No Payment Yet';
+    final parsed = DateTime.tryParse(date);
+    return parsed == null ? date : '${parsed.day}/${parsed.month}/${parsed.year}';
   }
 
   @override
   Widget build(BuildContext context) {
     String flatInfo = widget.flatNo == "---" ? "Flat No: ---" : "Flat No: ${widget.flatNo}";
-
-    // Data coming from backend
-    final ownerName = dashboardData['name'] ?? 'Owner (${widget.flatNo})';
-    final double totalDue = (dashboardData['totalDue'] ?? 0.0).toDouble();
-    final String lastPaymentDate = dashboardData['lastPayment'] ?? 'No Payment Yet';
-    final String latestBillMonth = dashboardData['latestBillMonth'] ?? 'Current Month';
-    final double billAmount = (dashboardData['billAmount'] ?? 0.0).toDouble();
-    final double pendingPenalty = (dashboardData['pendingPenalty'] ?? 0.0).toDouble();
 
     return Scaffold(
       appBar: AppBar(
@@ -117,7 +114,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               ListTile(
                 leading: const Icon(Icons.logout_rounded, color: Colors.redAccent),
                 title: const Text('Logout', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
-                onTap: () {
+                onTap: () async {
+                  await AuthStorage.clear();
+                  if (!context.mounted) return;
                   Navigator.pushReplacement(
                     context,
                     MaterialPageRoute(builder: (context) => const OwnerLoginScreen()),
@@ -130,7 +129,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
-          : _getSelectedScreenContent(flatInfo, ownerName, totalDue, lastPaymentDate, latestBillMonth, billAmount, pendingPenalty),
+          : _getSelectedScreenContent(flatInfo),
     );
   }
 
@@ -162,24 +161,20 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  Widget _getSelectedScreenContent(
-    String flatInfo,
-    String ownerName,
-    double totalDue,
-    String lastPaymentDate,
-    String latestBillMonth,
-    double billAmount,
-    double pendingPenalty,
-  ) {
+  Widget _getSelectedScreenContent(String flatInfo) {
+    final latestBillMonth = _latestBill?['billMonthYear'] ?? 'No Bills Yet';
+    final billAmount = _parseAmount(_latestBill?['amount']);
+    final pendingPenalty = _parseAmount(_latestBill?['penalty']);
+
     switch (_selectedIndex) {
       case 0:
-        return _buildHomeContent(flatInfo, ownerName, totalDue, lastPaymentDate, latestBillMonth, billAmount, pendingPenalty);
+        return _buildHomeContent(flatInfo);
       case 1:
         return _buildSimplePageContent('My Profile Details', Icons.person, 'Owner Name: $ownerName\nFlat Info: $flatInfo\nStatus: Active');
       case 2:
-        return _buildSimplePageContent('My Bills', Icons.receipt_long, 'Current Month Bill: ₹ $billAmount\nPending Penalty: ₹ $pendingPenalty\nTotal Due: ₹ $totalDue');
+        return _buildSimplePageContent('My Bills', Icons.receipt_long, 'Current Month Bill: ₹ $billAmount\nPending Penalty: ₹ $pendingPenalty\nTotal Due: ₹ $_totalDue');
       case 3:
-        return _buildSimplePageContent('Payment History', Icons.payment, 'Last Payment Status: $lastPaymentDate');
+        return _buildSimplePageContent('Payment History', Icons.payment, 'Last Payment Status: $_lastPaymentDate');
       case 4:
         return _buildSimplePageContent('Download Bill', Icons.download, 'Your bill for $latestBillMonth is available.');
       case 5:
@@ -187,153 +182,144 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       case 6:
         return _buildSimplePageContent('Complaints', Icons.report_problem, 'Manage your complaints here.');
       default:
-        return _buildHomeContent(flatInfo, ownerName, totalDue, lastPaymentDate, latestBillMonth, billAmount, pendingPenalty);
+        return _buildHomeContent(flatInfo);
     }
   }
 
-  Widget _buildHomeContent(
-    String flatInfo,
-    String ownerName,
-    double totalDue,
-    String lastPaymentDate,
-    String latestBillMonth,
-    double billAmount,
-    double pendingPenalty,
-  ) {
+  Widget _buildHomeContent(String flatInfo) {
+    final latestBillMonth = _latestBill?['billMonthYear'] ?? 'No Bills Yet';
+    final billAmount = _parseAmount(_latestBill?['amount']);
+    final pendingPenalty = _parseAmount(_latestBill?['penalty']);
+    final totalDue = _totalDue;
+    final lastPaymentDate = _lastPaymentDate;
+    final welcomeCard = _homeStatCard(
+      child: Row(
+        children: [
+          const CircleAvatar(
+            radius: 25,
+            backgroundColor: Color(0xFF0D47A1),
+            child: Icon(Icons.person, size: 30, color: Colors.white),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Welcome,', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text(ownerName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text(flatInfo, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final totalDueCard = _homeStatCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Total Due', style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const SizedBox(height: 8),
+          Text('₹ $totalDue', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red)),
+        ],
+      ),
+    );
+
+    final lastPaymentCard = _homeStatCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Last Payment', style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const SizedBox(height: 8),
+          Text(lastPaymentDate, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.green), overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              SizedBox(
-                width: 320,
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Row(
-                    children: [
-                      const CircleAvatar(
-                        radius: 25,
-                        backgroundColor: Color(0xFF0D47A1),
-                        child: Icon(Icons.person, size: 30, color: Colors.white),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Welcome,', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                            const SizedBox(height: 2),
-                            Text(ownerName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
-                            const SizedBox(height: 2),
-                            Text(flatInfo, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 180,
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Total Due', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      const SizedBox(height: 8),
-                      Text('₹ $totalDue', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red)),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 180,
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Last Payment', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      const SizedBox(height: 8),
-                      Text(lastPaymentDate, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.green), overflow: TextOverflow.ellipsis),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 600) {
+                return Column(
+                  children: [
+                    SizedBox(width: double.infinity, child: welcomeCard),
+                    const SizedBox(height: 16),
+                    SizedBox(width: double.infinity, child: totalDueCard),
+                    const SizedBox(height: 16),
+                    SizedBox(width: double.infinity, child: lastPaymentCard),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 2, child: welcomeCard),
+                  const SizedBox(width: 16),
+                  Expanded(child: totalDueCard),
+                  const SizedBox(width: 16),
+                  Expanded(child: lastPaymentCard),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 24),
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              SizedBox(
-                width: 450,
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('My Latest Bill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      const Divider(height: 24),
-                      _buildBillRow('Month', ': $latestBillMonth'),
-                      const SizedBox(height: 10),
-                      _buildBillRow('Bill Amount', ': ₹ $billAmount'),
-                      const SizedBox(height: 10),
-                      _buildBillRow('Pending', ': ₹ $pendingPenalty (Penalty)'),
-                      const SizedBox(height: 10),
-                      _buildBillRow('Total Due', ': ₹ ${billAmount + pendingPenalty}', isBold: true),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1565C0),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onPressed: () {},
-                          child: const Text('VIEW / DOWNLOAD BILL', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 450),
+            child: _homeStatCard(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('My Latest Bill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Divider(height: 24),
+                  _buildBillRow('Month', ': $latestBillMonth'),
+                  const SizedBox(height: 10),
+                  _buildBillRow('Bill Amount', ': ₹ $billAmount'),
+                  const SizedBox(height: 10),
+                  _buildBillRow('Pending', ': ₹ $pendingPenalty (Penalty)'),
+                  const SizedBox(height: 10),
+                  _buildBillRow('Total Due', ': ₹ ${billAmount + pendingPenalty}', isBold: true),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1565C0),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
-                    ],
+                      onPressed: () {},
+                      child: const Text('VIEW / DOWNLOAD BILL', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _homeStatCard({required Widget child, double? width}) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: child,
     );
   }
 

@@ -6,8 +6,8 @@ const sequelize = new Sequelize(
   process.env.DB_PASSWORD,
   {
     host: process.env.DB_HOST,
-    dialect: 'mysql',
-    port: process.env.DB_PORT || 3306,
+    dialect: 'postgres',
+    port: process.env.DB_PORT || 5432,
     logging: false,
   }
 );
@@ -15,9 +15,9 @@ const sequelize = new Sequelize(
 const connectDB = async () => {
   try {
     await sequelize.authenticate();
-    console.log('MySQL Database Connected Successfully.');
+    console.log('PostgreSQL Database Connected Successfully.');
   } catch (error) {
-    console.error('MySQL Connection Error:', error);
+    console.error('PostgreSQL Connection Error:', error);
     process.exit(1);
   }
 };

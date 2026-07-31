@@ -50,7 +50,7 @@ const generateBills = asyncHandler(async (req, res) => {
         billMonthYear,
         amount,
         dueDate: dueDate || null,
-        status: 'Unpaid',
+        status: 'pending',
       });
       results.push(bill);
     } catch (err) {
